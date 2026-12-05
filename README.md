@@ -4,16 +4,17 @@
 
 ## 启动
 
-启动 Docker Desktop（Linux 容器），在项目根目录运行：
+启动 Docker Desktop（Linux 容器）。首次使用时，在项目根目录用 Node.js 生成本地配置，再启动服务。
 
 ~~~powershell
+node scripts/configure.mjs
 docker compose up -d --build
 docker compose ps -a
 ~~~
 
-Windows 也可以双击 run/start.cmd。首次构建会下载镜像、npm 和 Maven 依赖。Nginx 主入口为 http://localhost:8081，后端直连为 http://localhost:9091。管理员账号 admin，读者账号 reader，演示密码均为 123456。reader 账号有演示用的逾期记录。想直接体验借书再还书，可以注册一个新读者。
+Windows 也可以双击 run/start.cmd。首次构建会下载镜像、npm 和 Maven 依赖。Nginx 主入口为 http://localhost:8081，后端直连为 http://localhost:9091。演示账号和口令由本机生成并保存在 .env 中。内置读者带有逾期演示记录。想直接体验借书再还书，可以注册一个新读者。
 
-首次使用空数据卷时，MySQL 依次导入结构、演示账号和生成数据。nacos-init 会在 Nacos 就绪后发布 ops/library-system.properties；已有配置会保留。应用支持在 Nacos 的 DEFAULT_GROUP 中更新这份配置。可调项包括图书列表、登录和借还限流，以及借阅期限和借阅上限。
+首次使用空数据卷时，MySQL 依次导入结构、生成数据和本机配置指定的演示账号。nacos-init 会在 Nacos 就绪后发布 ops/library-system.properties；已有配置会保留。应用支持在 Nacos 的 DEFAULT_GROUP 中更新这份配置。可调项包括图书列表、登录和借还限流，以及借阅期限和借阅上限。
 
 | 用途 | 本机地址 |
 | --- | --- |
@@ -34,10 +35,10 @@ Windows 也可以双击 run/start.cmd。首次构建会下载镜像、npm 和 Ma
 
 ~~~powershell
 $env:BASE_URL = 'http://localhost:8081'
-node scripts/run-tests.mjs
+node --env-file=.env scripts/run-tests.mjs
 ~~~
 
-可用 CHROME_PATH 指定 Chrome 的完整路径。API 测试可以用 node scripts/api-test.mjs 单独执行。
+可用 CHROME_PATH 指定 Chrome 的完整路径。API 测试可以用 node --env-file=.env scripts/api-test.mjs 单独执行。
 
 ## 答辩扩展
 
@@ -72,7 +73,7 @@ Vue 3、Element Plus、ECharts、Spring Boot、Spring Security、MyBatis-Plus、
 
 ## 主要功能
 
-管理员模块：注册、登录、书籍管理、读者管理、借阅管理、借阅状态、修改个人信息、修改密码
+管理员模块：登录、书籍管理、读者管理、借阅管理、借阅状态、修改个人信息、修改密码
 
 读者模块：注册、登录、查询图书信息、借阅和归还图书、查看个人借阅记录、修改个人信息、修改密码
 
