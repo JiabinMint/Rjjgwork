@@ -1,0 +1,173 @@
+# ============================================================
+#  图书管理系统 · 容器编排
+#
+#  启动：docker compose up -d           （首次会构建镜像，约 1-2 分钟）
+#  查看：docker compose ps / logs -f app
+#  停止：docker compose down            （加 -v 会连数据卷一起删）
+#
+#  端口说明：故意避开宿主机的原生服务（后端 9090 / MySQL 3306 / Redis 6379），
+#  这样容器栈和原生环境可以同时开着不打架：
+#    应用      9091 -> 9090
+#    MySQL     3307 -> 3306
+#    Redis     6380 -> 6379
+#    Nacos     8848 / 9848（与原生 Nacos 冲突，二选一）
+#    Prometheus 9096 -> 9090
+# ============================================================
+services:
+
+  mysql:
+    image: mysql:8.0
+    container_name: lib-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${LIBRARY_MYSQL_PASSWORD:?configure .env}
+      LIBRARY_ADMIN_USER: ${LIBRARY_ADMIN_USER:?configure .env}
+      LIBRARY_READER_USER: ${LIBRARY_READER_USER:?configure .env}
+      LIBRARY_DEMO_PASSWORD: ${LIBRARY_DEMO_PASSWORD:?configure .env}
+      MYSQL_DATABASE: springboot-vue
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      # 空库先建表并导入数据，最后从本地配置创建演示账号。
+      - ./sql/springboot-vue.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./sql/gen-data.sql:/docker-entrypoint-initdb.d/02-demo-data.sql:ro
+      - ./ops/init-demo-users.sh:/docker-entrypoint-initdb.d/03-demo-users.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql -h 127.0.0.1 -uroot springboot-vue -e "SELECT 1 FROM book LIMIT 1"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  redis:
+    image: redis:7-alpine
+    container_name: lib-redis
+    restart: unless-stopped
+    environment:
+      LIBRARY_REDIS_PASSWORD: ${LIBRARY_REDIS_PASSWORD:?configure .env}
+    command: ["redis-server", "--requirepass", "${LIBRARY_REDIS_PASSWORD:?configure .env}", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$LIBRARY_REDIS_PASSWORD" redis-cli ping']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  nacos:
+    image: nacos/nacos-server:v2.3.2
+    container_name: lib-nacos
+    restart: unless-stopped
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 256m
+      NACOS_AUTH_ENABLE: "false"
+    volumes:
+      - nacos-data:/home/nacos/data
+    ports:
+      - "127.0.0.1:8848:8848"
+      - "127.0.0.1:9848:9848"
+
+  nacos-init:
+    image: curlimages/curl:8.11.1
+    depends_on:
+      nacos:
+        condition: service_started
+    entrypoint: ["/bin/sh", "/config/init-nacos.sh"]
+    volumes:
+      - ./ops/init-nacos.sh:/config/init-nacos.sh:ro
+      - ./ops/library-system.properties:/config/library-system.properties:ro
+
+  app:
+    build:
+      context: .
+      dockerfile: SpringBoot/Dockerfile
+    image: library-backend:1.0
+    container_name: lib-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      nacos-init:
+        condition: service_completed_successfully
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      LIBRARY_PROMETHEUS_URL: http://prometheus:9090
+      # 用服务名连，不能用 localhost
+      SPRING_DATASOURCE_URL: "jdbc:mysql://mysql:3306/springboot-vue?useUnicode=true&characterEncoding=utf-8&allowMultiQueries=true&useSSL=false&serverTimezone=GMT%2b8&allowPublicKeyRetrieval=true"
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: ${LIBRARY_MYSQL_PASSWORD:?configure .env}
+      SPRING_REDIS_HOST: redis
+      SPRING_REDIS_PORT: "6379"
+      SPRING_REDIS_PASSWORD: ${LIBRARY_REDIS_PASSWORD:?configure .env}
+      # Sentinel 读的是 JVM 系统属性，只能通过 JAVA_OPTS 传
+      JAVA_OPTS: "-Xms256m -Xmx512m -Dproject.name=library-backend -Dcsp.sentinel.dashboard.server=sentinel:8858 -Dcsp.sentinel.api.port=8720"
+    ports:
+      - "127.0.0.1:9091:9090"
+
+  nginx:
+    image: nginx:1.26-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+        restart: true
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - ./ops/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  sentinel:
+    image: bladex/sentinel-dashboard:1.8.8
+    container_name: lib-sentinel
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: "-Dserver.port=8858 -Dcsp.sentinel.dashboard.server=localhost:8858 -Dproject.name=sentinel-dashboard"
+    ports:
+      - "127.0.0.1:8859:8858"
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: lib-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./ops/prometheus.docker.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    ports:
+      - "127.0.0.1:9096:9090"
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: lib-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+volumes:
+  grafana-data:
+  mysql-data:
+  redis-data:
+  prom-data:
+  nacos-data:

@@ -1,0 +1,14 @@
+# 构建镜像时排除的内容（减小上下文体积、加快构建）
+vue/node_modules
+vue/node_modules_tmpnest
+vue/dist
+SpringBoot/target
+*.log
+logs
+.git
+.idea
+run/logs
+SpringBoot/src/main/resources/static
+run/*.jar*
+.env
+.env.*

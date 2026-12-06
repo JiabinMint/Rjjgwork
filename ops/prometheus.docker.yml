@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # 容器内抓取：应用的服务名是 app，端口是容器内的 9090
+  - job_name: "library-backend"
+    metrics_path: "/actuator/prometheus"
+    static_configs:
+      - targets: ["app:9090"]
+
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
