@@ -61,9 +61,26 @@ public class UserController {
     @CacheEvict(cacheNames = "dashboardStats", allEntries = true)
     @PostMapping
     public Result<?> save(@RequestBody User user){
+        if (user.getUsername() == null || user.getUsername().trim().isEmpty()) {
+            return Result.error("400", "请输入用户名");
+        }
         if (user.getPassword() == null || user.getPassword().trim().isEmpty()) {
             return Result.error("400", "请输入初始密码");
         }
+        User exist = userMapper.selectOne(Wrappers.<User>lambdaQuery()
+                .eq(User::getUsername, user.getUsername()));
+        if (exist != null) {
+            return Result.error("-1", "用户名已重复");
+        }
+        // 角色只允许 1=管理员 / 2=读者；未指定时按读者处理
+        Integer role = user.getRole();
+        if (role == null) {
+            role = 2;
+        }
+        if (role != 1 && role != 2) {
+            return Result.error("400", "角色只能是读者或管理员");
+        }
+        user.setRole(role);
         userMapper.insert(user);
         return Result.success();
     }
@@ -112,7 +129,8 @@ public class UserController {
                               @RequestParam(defaultValue = "") String search1,
                                @RequestParam(defaultValue = "") String search2,
                                @RequestParam(defaultValue = "") String search3,
-                               @RequestParam(defaultValue = "") String search4){
+                               @RequestParam(defaultValue = "") String search4,
+                               @RequestParam(defaultValue = "2") Integer role){
         LambdaQueryWrapper<User> wrappers = Wrappers.<User>lambdaQuery();
         if(StringUtils.isNotBlank(search1)){
             wrappers.like(User::getId,search1);
@@ -126,7 +144,8 @@ public class UserController {
         if(StringUtils.isNotBlank(search4)){
             wrappers.like(User::getAddress,search4);
         }
-        wrappers.like(User::getRole,2);
+        // 按角色精确筛选：2=读者（默认），1=管理员
+        wrappers.eq(User::getRole, (role == null || role != 1) ? 2 : 1);
         Page<User> userPage =userMapper.selectPage(new Page<>(pageNum,pageSize), wrappers);
         return Result.success(userPage);
     }

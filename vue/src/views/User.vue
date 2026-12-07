@@ -23,7 +23,13 @@
           <el-input v-model="search4" placeholder="请输入地址"  clearable>
             <template #prefix><el-icon class="el-input__icon"><search /></el-icon></template>
           </el-input>
-        </el-form-item >
+          </el-form-item >
+        <el-form-item label="角色">
+          <el-select v-model="searchRole" style="width: 110px">
+            <el-option label="读者" :value="2" />
+            <el-option label="管理员" :value="1" />
+          </el-select>
+        </el-form-item>
         <el-form-item>
       <el-button type="primary" style="margin-left: 1%" @click="load" size="mini">查询</el-button>
         </el-form-item>
@@ -34,6 +40,7 @@
     </div>
     <!-- 按钮-->
     <div style="margin: 10px 0;" >
+      <el-button type="primary" size="mini" @click="add" v-if="user.role == 1">新增</el-button>
       <el-popconfirm title="确认删除?" @confirm="deleteBatch" v-if="user.role == 1">
         <template #reference>
           <el-button type="danger" size="mini" >批量删除</el-button>
@@ -49,6 +56,13 @@
       <el-table-column prop="id" label="读者编号" sortable />
       <el-table-column prop="username" label="用户名" />
       <el-table-column prop="nickName" label="姓名" />
+      <el-table-column label="角色" width="90">
+        <template #default="scope">
+          <el-tag :type="scope.row.role == 1 ? 'danger' : 'success'" size="small">
+            {{ scope.row.role == 1 ? '管理员' : '读者' }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column prop="phone" label="电话号码" />
       <el-table-column prop="sex" label="性别" />
       <el-table-column prop="address" label="地址" />
@@ -76,8 +90,14 @@
       >
       </el-pagination>
 
-      <el-dialog v-model="dialogVisible" title="编辑读者信息" width="30%">
+      <el-dialog v-model="dialogVisible" :title="form.id ? '编辑用户信息' : '新增用户'" width="30%">
         <el-form :model="form" label-width="120px">
+          <el-form-item v-if="!form.id" label="角色">
+            <el-radio-group v-model="form.role">
+              <el-radio :label="2">读者</el-radio>
+              <el-radio :label="1">管理员</el-radio>
+            </el-radio-group>
+          </el-form-item>
           <el-form-item label="用户名">
             <el-input style="width: 80%" v-model="form.username"></el-input>
           </el-form-item>
@@ -162,6 +182,7 @@ export default {
           search2: this.search2,
           search3: this.search3,
           search4: this.search4,
+          role: this.searchRole,
         }
       }).then(res =>{
         console.log(res)
@@ -172,6 +193,8 @@ export default {
       this.search1 = ""
       this.search2 = ""
       this.search3 = ""
+      this.search4 = ""
+      this.searchRole = 2
       this.load()
     },
 
@@ -189,9 +212,21 @@ export default {
 
 
     add(){
-      this.openForm()
+      // 新增时默认是读者，可在弹窗里改成管理员
+      this.openForm({ role: 2 })
     },
     save(){
+      if(!this.form.username || !this.form.username.trim()){
+        ElMessage.warning("请输入用户名")
+        return
+      }
+      if(!this.form.id){
+        if(!this.form.password || !this.form.password.trim()){
+          ElMessage.warning("请输入初始密码")
+          return
+        }
+        if(!this.form.role) this.form.role = 2
+      }
       if(this.form.id){
         request.put("/user",this.form).then(res =>{
           console.log(res)
@@ -210,10 +245,13 @@ export default {
         })
       }
       else {
+        const createdRole = this.form.role || 2
         request.post("/user",this.form).then(res =>{
           console.log(res)
           if(res.code == 0){
-            ElMessage.success('添加成功')
+            ElMessage.success(createdRole == 1 ? '管理员添加成功' : '读者添加成功')
+            // 切到刚创建的角色，避免"加完却看不到"
+            this.searchRole = createdRole
           }
           else {
             ElMessage.error(res.msg)
@@ -244,6 +282,7 @@ export default {
       search2:'',
       search3:'',
       search4:'',
+      searchRole:2,
       user:{},
       ids:[],
     }
